@@ -1,0 +1,34 @@
+﻿# Dependencies
+node_modules/
+client/node_modules/
+server/node_modules/
+
+# Production build
+client/build/
+build/
+
+# Local uploads
+server/uploads/*
+!server/uploads/.gitkeep
+
+# Environment variables & secrets
+config.env
+server/config.env
+*.env
+*.env.local
+
+# OS files
+.DS_Store
+Thumbs.db
+
+# IDE & Editor files
+.vscode/
+.idea/
+*.suo
+*.ntvs*
+*.njsproj
+*.sln
+*.sw?
+npm-debug.log*
+yarn-debug.log*
+yarn-error.log*
