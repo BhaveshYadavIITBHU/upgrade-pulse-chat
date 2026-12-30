@@ -1,7 +1,7 @@
 import axios from "axios";
 
-export const BASE_URL = 'http://localhost:5000';
-export const url = BASE_URL; // exported in case needed elsewhere
+export const BASE_URL = process.env.REACT_APP_API_URL || "http://localhost:5000";
+export const url = BASE_URL;
 
 export const axiosInstance = axios.create({
     baseURL: BASE_URL

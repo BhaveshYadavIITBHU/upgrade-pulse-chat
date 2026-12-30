@@ -2,7 +2,7 @@ import { useDispatch, useSelector } from "react-redux";
 import { createNewMessage, getAllMessages, markMessagesAsRead } from "../../../apiCalls/message";
 import { hideLoader, showLoader } from "../../../redux/loaderSlice";
 import toast from "react-hot-toast";
-import { useEffect, useState, useRef } from "react";
+import { useEffect, useLayoutEffect, useState, useRef } from "react";
 import { clearUnreadMessageCount } from "../../../apiCalls/chat";
 import moment from "moment";
 import store from "../../../redux/store";
@@ -25,6 +25,9 @@ function ChatArea({ socket }) {
 
   const chatContainerRef = useRef(null);
   const shouldAutoScrollRef = useRef(true);
+  const pendingScrollRestoreRef = useRef(null);
+  const typingTimeoutRef = useRef(null);
+  const lastTypingEmitRef = useRef(0);
 
   const getId = (item) => {
     if (!item) return "";
@@ -129,16 +132,11 @@ function ChatArea({ socket }) {
       const response = await getAllMessages(selectedChat._id, nextCursor);
       if (response.success) {
         const olderMessages = response.data || [];
+        pendingScrollRestoreRef.current = { previousScrollHeight, previousScrollTop };
+        shouldAutoScrollRef.current = false;
         setAllMessages((prev) => [...olderMessages, ...prev]);
         setNextCursor(response.nextCursor);
         setHasMore(olderMessages.length === 30);
-
-        // Retain scroll position so viewport doesn't jump
-        setTimeout(() => {
-          if (container) {
-            container.scrollTop = container.scrollHeight - previousScrollHeight + previousScrollTop;
-          }
-        }, 0);
       }
     } catch (error) {
       toast.error(error.message);
@@ -285,13 +283,16 @@ function ChatArea({ socket }) {
       }
     };
 
-    // 4. Typing indicator event
+    // 4. Typing indicator event (debounced with clearTimeout to prevent flicker)
     const handleStartedTyping = (data) => {
       setTypingData(data);
       const currentSelectedChat = store.getState().userReducer.selectedChat;
       if (currentSelectedChat?._id === data.chatId && getId(data.sender) !== getId(user?._id)) {
         setIsTyping(true);
-        setTimeout(() => {
+        if (typingTimeoutRef.current) {
+          clearTimeout(typingTimeoutRef.current);
+        }
+        typingTimeoutRef.current = setTimeout(() => {
           setIsTyping(false);
         }, 2000);
       }
@@ -303,6 +304,9 @@ function ChatArea({ socket }) {
     socket.on("started-typing", handleStartedTyping);
 
     return () => {
+      if (typingTimeoutRef.current) {
+        clearTimeout(typingTimeoutRef.current);
+      }
       socket.off("receive-message", handleReceiveMessage);
       socket.off("messages-marked-as-read", handleMessagesMarkedAsRead);
       socket.off("message-count-cleared", handleMessageCountCleared);
@@ -310,9 +314,14 @@ function ChatArea({ socket }) {
     };
   }, [selectedChat?._id]);
 
-  // Auto-scroll on initial load or new incoming messages
-  useEffect(() => {
-    if (shouldAutoScrollRef.current && chatContainerRef.current) {
+  // Restore scroll position synchronously before paint when prepending older messages
+  useLayoutEffect(() => {
+    if (pendingScrollRestoreRef.current && chatContainerRef.current) {
+      const { previousScrollHeight, previousScrollTop } = pendingScrollRestoreRef.current;
+      chatContainerRef.current.scrollTop =
+        chatContainerRef.current.scrollHeight - previousScrollHeight + previousScrollTop;
+      pendingScrollRestoreRef.current = null;
+    } else if (shouldAutoScrollRef.current && chatContainerRef.current) {
       chatContainerRef.current.scrollTop = chatContainerRef.current.scrollHeight;
     }
   }, [allMessages, isTyping]);
@@ -414,11 +423,15 @@ function ChatArea({ socket }) {
           value={message}
           onChange={(e) => {
             setMessage(e.target.value);
-            socket.emit("user-typing", {
-              chatId: selectedChat._id,
-              members: selectedChat.members.map((m) => getId(m)),
-              sender: user._id,
-            });
+            const now = Date.now();
+            if (now - lastTypingEmitRef.current > 800) {
+              lastTypingEmitRef.current = now;
+              socket.emit("user-typing", {
+                chatId: selectedChat._id,
+                members: selectedChat.members.map((m) => getId(m)),
+                sender: user._id,
+              });
+            }
           }}
           onKeyDown={(e) => {
             if (e.key === "Enter") sendMessage("");

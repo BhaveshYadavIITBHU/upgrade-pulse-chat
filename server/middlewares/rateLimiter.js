@@ -1,29 +1,25 @@
 const { rateLimit } = require('express-rate-limit');
 const { RedisStore } = require('rate-limit-redis');
-const { createClient } = require('redis');
+const { getRedisClient } = require('../config/redis');
 
-const redisUrl = process.env.REDIS_URL;
-let redisClient;
+const redisClient = getRedisClient();
 
-if (redisUrl) {
-    redisClient = createClient({ url: redisUrl });
-    redisClient.connect().catch((err) => console.error('Redis Rate Limiter Error:', err));
+function buildRedisStore(prefix) {
+    if (!redisClient) return undefined;
+    return new RedisStore({
+        sendCommand: (...args) => redisClient.sendCommand(args),
+        prefix,
+    });
 }
 
-// 1. Message Sending Limiter: Max 15 messages every 10 seconds per user
+// 1. Message Sending Limiter: Max 15 messages every 10 seconds per authenticated user
 const messageRateLimiter = rateLimit({
-    windowMs: 10 * 1000, // 10 seconds
-    limit: 15, // Max 15 requests per windowMs
+    windowMs: 10 * 1000,
+    limit: 15,
     standardHeaders: true,
     legacyHeaders: false,
-    store: redisClient ? new RedisStore({
-        sendCommand: (...args) => redisClient.sendCommand(args),
-        prefix: 'rl:msg:'
-    }) : undefined,
-    keyGenerator: (req) => {
-        // Rate limit by authenticated user ID (or fallback to IP)
-        return req.body.userId || req.headers['x-forwarded-for'] || req.socket.remoteAddress;
-    },
+    store: buildRedisStore('rl:msg:'),
+    keyGenerator: (req) => String(req.userId || req.ip),
     handler: (req, res) => {
         res.status(429).send({
             message: 'Too many messages sent! Slow down to prevent spam.',
@@ -35,17 +31,14 @@ const messageRateLimiter = rateLimit({
 
 // 2. OTP/Auth Route Limiter: Max 5 attempts every 5 minutes per IP
 const authRateLimiter = rateLimit({
-    windowMs: 5 * 60 * 1000, // 5 minutes
+    windowMs: 5 * 60 * 1000,
     limit: 5,
     standardHeaders: true,
     legacyHeaders: false,
-    store: redisClient ? new RedisStore({
-        sendCommand: (...args) => redisClient.sendCommand(args),
-        prefix: 'rl:auth:'
-    }) : undefined,
+    store: buildRedisStore('rl:auth:'),
     handler: (req, res) => {
         res.status(429).send({
-            message: 'Too many OTP requests. Please wait 5 minutes before trying again.',
+            message: 'Too many authentication attempts. Please wait 5 minutes before trying again.',
             success: false
         });
     }
