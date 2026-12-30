@@ -5,17 +5,16 @@ Pulse Chat is a modern, real-time messaging web application featuring email OTP 
 ## Features
 
 - **Authentication & Security**:
-  - Secure Email OTP Verification (Signup & Passwordless Login) via Nodemailer.
-  - JWT (JSON Web Token) authentication with route protection.
-  - Anti-bot and distributed rate-limiting powered by Redis and express-rate-limit.
-  - 2,000 character limits and payload sanitization on incoming messages.
+  - Secure Email OTP Verification (Signup & Passwordless Login) via Nodemailer with SHA-256 hashed OTPs stored in Redis (with in-memory fallback) and a 5-attempt lockout.
+  - JWT (JSON Web Token) authentication on both HTTP routes and Socket.IO handshake (`io.use`), with chat membership IDOR checks and sender identity derived strictly from the verified token.
+  - 3-tier abuse defense: Redis-backed HTTP rate limiting (`messageRateLimiter` 15/10s and `authRateLimiter` 5/5m on auth/OTP endpoints), distributed Socket.IO spam tracking (`>10/5s`), and payload/image MIME + size validation (2,000 char cap).
+  - No hardcoded JWT or Cloudinary secrets; configurable `CLIENT_ORIGIN`, `SERVER_URL`, and `REACT_APP_API_URL`.
 
 - **Real-Time Communication**:
-  - Built with Socket.IO and @socket.io/redis-adapter for scalable multi-server horizontal broadcasting.
-  - Active user presence (real-time online / offline indicator badges).
-  - Live typing indicator with automatic 2-second timeout resets.
-  - Delivery and read receipts: single tick (sent/delivered) and double green tick (read).
-  - Unread badge counter with automatic clearance upon viewing.
+  - Built with Socket.IO and `@socket.io/redis-adapter` using a shared Redis client for scalable multi-server horizontal broadcasting.
+  - Distributed active user presence tracked in Redis Sets with multi-tab support (falls back cleanly to in-memory without `REDIS_URL`).
+  - Debounced typing indicators (sender 800ms throttle + receiver `clearTimeout`).
+  - Delivery and read receipts with per-user unread counters (`unreadCounts` map).
 
 - **Chat & Media**:
   - Optimistic UI updates with instant message preview while sending.

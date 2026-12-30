@@ -1,9 +1,16 @@
-const cloudinary = require('cloudinary');
+const cloudinary = require('cloudinary').v2;
 
-cloudinary.config({ 
-    cloud_name: 'dqiki9n8f', 
-    api_key: '758647627539443', 
-    api_secret: 'fuh0GKq6coNbuLDfecvnHGZSd-I'
-  });
+// Credentials must be provided via environment variables (never hardcoded in source control)
+if (
+    process.env.CLOUDINARY_CLOUD_NAME &&
+    process.env.CLOUDINARY_API_KEY &&
+    process.env.CLOUDINARY_API_SECRET
+) {
+    cloudinary.config({
+        cloud_name: process.env.CLOUDINARY_CLOUD_NAME,
+        api_key: process.env.CLOUDINARY_API_KEY,
+        api_secret: process.env.CLOUDINARY_API_SECRET,
+    });
+}
 
-  module.exports = cloudinary;
+module.exports = cloudinary;

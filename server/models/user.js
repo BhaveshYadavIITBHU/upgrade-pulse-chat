@@ -11,7 +11,10 @@ const userSchema = new mongoose.Schema({
     },
     email: {
         type: String,
-        required: true
+        required: true,
+        unique: true,
+        lowercase: true,
+        trim: true
     },
     password: {
         type: String,
@@ -21,6 +24,6 @@ const userSchema = new mongoose.Schema({
         type: String,
         required: false
     }
-}, {timestamps: true})
+}, { timestamps: true });
 
 module.exports = mongoose.model('users', userSchema);

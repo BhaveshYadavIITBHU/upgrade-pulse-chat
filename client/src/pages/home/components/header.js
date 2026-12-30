@@ -20,8 +20,11 @@ function Header({ socket }) {
   }
 
   const logout = () => {
-    if (socket && user?._id) {
-      socket.emit("user-offline", user._id);
+    if (socket) {
+      if (user?._id) {
+        socket.emit("user-offline", user._id);
+      }
+      socket.disconnect();
     }
     localStorage.removeItem("token");
     navigate("/login");

@@ -1,24 +1,30 @@
 const jwt = require('jsonwebtoken');
+const { getJwtSecret } = require('../config/env');
 
 module.exports = (req, res, next) => {
     try {
-        if (!req.headers.authorization) {
+        const authHeader = req.headers.authorization;
+        if (!authHeader || !authHeader.startsWith('Bearer ')) {
             return res.status(401).send({
-                message: 'No authorization header provided',
+                message: 'No authorization token provided',
                 success: false
             });
         }
 
-        const token = req.headers.authorization.split(' ')[1];
-        const secretKey = process.env.JWT_SECRET || 'your_super_secret_jwt_key_12345';
+        const token = authHeader.split(' ')[1];
+        const decodedToken = jwt.verify(token, getJwtSecret());
 
-        const decodedToken = jwt.verify(token, secretKey);
-        req.body.userId = decodedToken.userId;
+        req.userId = decodedToken.userId;
+        // Preserve backward compatibility for handlers reading req.body.userId
+        if (req.body && typeof req.body === 'object') {
+            req.body.userId = decodedToken.userId;
+        }
 
         next();
     } catch (error) {
-        res.status(401).send({
-            message: error.message,
+        const status = error.message.includes('JWT_SECRET') ? 500 : 401;
+        res.status(status).send({
+            message: status === 500 ? 'Server auth configuration error' : 'Invalid or expired token',
             success: false
         });
     }

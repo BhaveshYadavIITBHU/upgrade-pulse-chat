@@ -2,19 +2,20 @@ const router = require('express').Router();
 const bcrypt = require('bcryptjs');
 const jwt = require('jsonwebtoken');
 const User = require('./../models/user');
+const { getJwtSecret } = require('../config/env');
+const { authRateLimiter } = require('../middlewares/rateLimiter');
 const { generateOTP, sendOTPEmail, verifyOTP } = require('../services/otpService');
 
 const getJWT = (userId) => {
-    const secretKey = process.env.JWT_SECRET || 'your_super_secret_jwt_key_12345';
-    return jwt.sign({ userId }, secretKey, { expiresIn: '1d' });
+    return jwt.sign({ userId }, getJwtSecret(), { expiresIn: '1d' });
 };
 
 // ==========================================
-// 1. SIGNUP WITH OTP
+// 1. SIGNUP WITH OTP (Rate-Limited)
 // ==========================================
-router.post('/send-signup-otp', async (req, res) => {
+router.post('/send-signup-otp', authRateLimiter, async (req, res) => {
     try {
-        const { email } = req.body;
+        const email = String(req.body?.email || '').trim().toLowerCase();
         if (!email) return res.status(400).send({ message: 'Email is required', success: false });
 
         const existingUser = await User.findOne({ email });
@@ -22,7 +23,7 @@ router.post('/send-signup-otp', async (req, res) => {
             return res.status(400).send({ message: 'User already exists with this email. Please Login.', success: false });
         }
 
-        const otp = generateOTP(email);
+        const otp = await generateOTP(email);
         await sendOTPEmail(email, otp);
 
         res.status(200).send({ message: 'Verification OTP sent to your email', success: true });
@@ -31,11 +32,12 @@ router.post('/send-signup-otp', async (req, res) => {
     }
 });
 
-router.post('/verify-and-signup', async (req, res) => {
+router.post('/verify-and-signup', authRateLimiter, async (req, res) => {
     try {
-        const { firstname, lastname, email, password, otp } = req.body;
+        const { firstname, lastname, password, otp } = req.body;
+        const email = String(req.body?.email || '').trim().toLowerCase();
 
-        const verification = verifyOTP(email, otp);
+        const verification = await verifyOTP(email, otp);
         if (!verification.valid) {
             return res.status(400).send({ message: verification.message, success: false });
         }
@@ -57,11 +59,11 @@ router.post('/verify-and-signup', async (req, res) => {
 });
 
 // ==========================================
-// 2. PASSWORDLESS LOGIN WITH OTP
+// 2. PASSWORDLESS LOGIN WITH OTP (Rate-Limited)
 // ==========================================
-router.post('/send-login-otp', async (req, res) => {
+router.post('/send-login-otp', authRateLimiter, async (req, res) => {
     try {
-        const { email } = req.body;
+        const email = String(req.body?.email || '').trim().toLowerCase();
         if (!email) return res.status(400).send({ message: 'Email is required', success: false });
 
         const user = await User.findOne({ email });
@@ -69,7 +71,7 @@ router.post('/send-login-otp', async (req, res) => {
             return res.status(404).send({ message: 'No account found with this email. Please Sign Up first.', success: false });
         }
 
-        const otp = generateOTP(email);
+        const otp = await generateOTP(email);
         await sendOTPEmail(email, otp);
 
         res.status(200).send({ message: 'Login OTP sent to your email', success: true });
@@ -78,11 +80,12 @@ router.post('/send-login-otp', async (req, res) => {
     }
 });
 
-router.post('/verify-and-login', async (req, res) => {
+router.post('/verify-and-login', authRateLimiter, async (req, res) => {
     try {
-        const { email, otp } = req.body;
+        const { otp } = req.body;
+        const email = String(req.body?.email || '').trim().toLowerCase();
 
-        const verification = verifyOTP(email, otp);
+        const verification = await verifyOTP(email, otp);
         if (!verification.valid) {
             return res.status(400).send({ message: verification.message, success: false });
         }
@@ -99,19 +102,20 @@ router.post('/verify-and-login', async (req, res) => {
     }
 });
 
-// Standard Password Login (Backup)
-router.post('/login', async (req, res) => {
+// Standard Password Login (Rate-Limited Backup)
+router.post('/login', authRateLimiter, async (req, res) => {
     try {
-        const user = await User.findOne({ email: req.body.email });
-        if (!user) return res.send({ message: 'User does not exist', success: false });
+        const email = String(req.body?.email || '').trim().toLowerCase();
+        const user = await User.findOne({ email });
+        if (!user) return res.status(401).send({ message: 'Invalid email or password', success: false });
 
-        const isValid = await bcrypt.compare(req.body.password, user.password);
-        if (!isValid) return res.send({ message: 'Invalid password', success: false });
+        const isValid = await bcrypt.compare(req.body.password || '', user.password);
+        if (!isValid) return res.status(401).send({ message: 'Invalid email or password', success: false });
 
         const token = getJWT(user._id);
         res.send({ message: 'User logged in successfully', success: true, token });
     } catch (error) {
-        res.send({ message: error.message, success: false });
+        res.status(500).send({ message: error.message, success: false });
     }
 });
 

@@ -1,17 +1,19 @@
 const mongoose = require('mongoose');
 
-const messageScema = new mongoose.Schema({
+const messageSchema = new mongoose.Schema({
     chatId: {
-        type: mongoose.Schema.Types.ObjectId, ref: "chats"
+        type: mongoose.Schema.Types.ObjectId, ref: "chats",
+        required: true
     },
     sender: {
-        type: mongoose.Schema.Types.ObjectId, ref: "users"
+        type: mongoose.Schema.Types.ObjectId, ref: "users",
+        required: true
     },
     text: {
         type: String,
         required: false
     },
-    image:{
+    image: {
         type: String,
         required: false
     },
@@ -19,6 +21,9 @@ const messageScema = new mongoose.Schema({
         type: Boolean,
         default: false
     }
-}, {timestamps: true});
+}, { timestamps: true });
 
-module.exports = mongoose.model('messages', messageScema);
+// Compound index powers O(log N + limit) tie-broken cursor pagination
+messageSchema.index({ chatId: 1, createdAt: -1, _id: -1 });
+
+module.exports = mongoose.model('messages', messageSchema);
